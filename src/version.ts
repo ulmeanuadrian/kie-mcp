@@ -1,2 +1,2 @@
 export const PKG_NAME = '@ulmeanuadrian/kie-mcp';
-export const PKG_VERSION = '0.4.1';
+export const PKG_VERSION = '0.4.2';

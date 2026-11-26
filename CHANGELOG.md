@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.2
+
+### Fixed
+
+`elevenlabs-tts` (`kie_speech`): every call failed. The input schema only
+accepted `voice_id`, but kie.ai's `elevenlabs/text-to-speech-multilingual-v2`
+reads the voice from `voice`, so kie.ai answered 422 "voiceId cannot be empty".
+The voice is now sent as `voice` (a voice id from the model's docs page, for
+example `nPczCjzI2devNBz1zQrb` for Brian). `voice_id` is still accepted and is
+renamed to `voice` before the request; passing both is rejected.
+
+The `elevenlabs-tts` cost estimate was about 66 times too low ($0.00003 per
+character). kie.ai charges 12 credits per started block of 1,000 characters;
+two live jobs on 2026-11-26 (31 and 46 characters) were each charged 12
+credits. Verified live with `voice` set to a voice id and with `voice_id: "Brian"`.
+
+### Added
+
+The optional kie.ai fields `style` (0-1), `speed` (0.7-1.2) and
+`language_code` for `elevenlabs-tts`.
+
+### Removed
+
+`model_id` from the `elevenlabs-tts` input: kie.ai does not document it for
+this model and the model is fixed by the registry entry.
+
 ## 0.4.1
 
 ### Added

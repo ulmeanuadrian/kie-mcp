@@ -135,15 +135,33 @@ const SunoInputZ = z
   })
   .strict();
 
-const ElevenLabsTtsInputZ = z
+/**
+ * kie.ai's elevenlabs/text-to-speech-multilingual-v2 takes the voice in `voice`
+ * (a voice id from the model's docs page, e.g. nPczCjzI2devNBz1zQrb for Brian).
+ * Up to 0.4.1 this schema only accepted `voice_id`, which kie.ai ignores, so
+ * every call failed with 422 "voiceId cannot be empty". `voice_id` stays
+ * accepted as an alias and is renamed to `voice` before the request is built;
+ * giving both is rejected so a caller never sends two different voices.
+ */
+const ElevenLabsTtsFieldsZ = z
   .object({
     text: z.string().min(1).max(5_000),
-    voice_id: z.string().min(1),
-    model_id: z.string().optional(),
+    voice: z.string().min(1),
     stability: z.number().min(0).max(1).optional(),
     similarity_boost: z.number().min(0).max(1).optional(),
+    style: z.number().min(0).max(1).optional(),
+    speed: z.number().min(0.7).max(1.2).optional(),
+    language_code: z.string().min(1).max(500).optional(),
   })
   .strict();
+
+const ElevenLabsTtsInputZ = z.preprocess((raw) => {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const obj = raw as Record<string, unknown>;
+  if (!('voice_id' in obj) || 'voice' in obj) return raw; // both given: strict() rejects voice_id
+  const { voice_id, ...rest } = obj;
+  return { ...rest, voice: voice_id };
+}, ElevenLabsTtsFieldsZ);
 
 /**
  * True when the caller supplied a reference image. kie.ai splits several models
@@ -330,12 +348,16 @@ export const MODEL_REGISTRY: Record<string, ModelSpec> = {
     id: 'elevenlabs-tts',
     kind: 'speech',
     family: 'unified',
-    description: 'ElevenLabs studio-grade text-to-speech.',
+    description:
+      'ElevenLabs studio-grade text-to-speech. input: text (max 5000 chars), voice (kie.ai voice id, e.g. nPczCjzI2devNBz1zQrb = Brian; voice_id accepted as alias), optional stability, similarity_boost, style (0-1), speed (0.7-1.2), language_code.',
     inputSchema: ElevenLabsTtsInputZ,
     apiModel: 'elevenlabs/text-to-speech-multilingual-v2',
+    // kie.ai: 12 credits per 1,000 characters (kie.ai/elevenlabs-tts, 2026-11-26).
+    // Two live jobs of 31 and 46 characters were each charged 12 credits, so a
+    // started block of 1,000 characters is billed whole.
     estimateCostUsd: (input) => {
       const chars = String(input.text ?? '').length;
-      return 0.00003 * chars;
+      return 12 * Math.max(1, Math.ceil(chars / 1_000)) * CREDIT_USD;
     },
   },
 };

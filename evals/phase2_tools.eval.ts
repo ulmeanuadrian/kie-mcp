@@ -179,6 +179,68 @@ describe('Phase 2 — umbrella tools eval', () => {
     expect(body.input.prompt).toBe('a serene mountain at dawn');
   });
 
+  test('kie_speech sends the voice in input.voice, the field kie.ai reads', async () => {
+    const { server, calls } = setupServer([
+      { status: 200, body: { code: 200, msg: 'success', data: { taskId: 'tsk_tts_1' } } },
+    ]);
+    const result = await callTool(server, 'kie_speech', {
+      model: 'elevenlabs-tts',
+      input: {
+        text: 'Salut, acesta este un test.',
+        voice: 'nPczCjzI2devNBz1zQrb',
+        speed: 1.1,
+        style: 0.2,
+        language_code: 'ro',
+      },
+      wait: false,
+    });
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.task_id).toBe('tsk_tts_1');
+    expect(parsed.estimated_cost_usd).toBeCloseTo(0.06, 3); // 12 credits per started 1,000 chars
+    const long = MODEL_REGISTRY['elevenlabs-tts'].estimateCostUsd({ text: 'a'.repeat(1_001) });
+    expect(long).toBeCloseTo(0.12, 3);
+    expect(calls[0].url).toBe('https://api.test.kie.ai/api/v1/jobs/createTask');
+    const body = JSON.parse(calls[0].init?.body as string);
+    expect(body.model).toBe('elevenlabs/text-to-speech-multilingual-v2');
+    expect(body.input).toEqual({
+      text: 'Salut, acesta este un test.',
+      voice: 'nPczCjzI2devNBz1zQrb',
+      speed: 1.1,
+      style: 0.2,
+      language_code: 'ro',
+    });
+  });
+
+  test('kie_speech renames the legacy voice_id to voice before sending', async () => {
+    const { server, calls } = setupServer([
+      { status: 200, body: { code: 200, msg: 'success', data: { taskId: 'tsk_tts_2' } } },
+    ]);
+    await callTool(server, 'kie_speech', {
+      model: 'elevenlabs-tts',
+      input: { text: 'x', voice_id: 'Brian' },
+      wait: false,
+    });
+    const body = JSON.parse(calls[0].init?.body as string);
+    expect(body.input.voice).toBe('Brian');
+    expect('voice_id' in body.input).toBe(false);
+  });
+
+  test('kie_speech rejects bad voice input before any request', async () => {
+    const cases: Array<Record<string, unknown>> = [
+      { text: 'x' }, // no voice at all
+      { text: 'x', voice: 'a', voice_id: 'b' }, // two voices
+      { text: 'x', voice: 'a', speed: 2 }, // speed outside 0.7-1.2
+      { text: 'x', voice: 'a', model_id: 'eleven_multilingual_v2' }, // not a kie.ai field
+    ];
+    for (const input of cases) {
+      const { server, calls } = setupServer([]);
+      await expect(
+        callTool(server, 'kie_speech', { model: 'elevenlabs-tts', input, wait: false }),
+      ).rejects.toThrow();
+      expect(calls.length).toBe(0);
+    }
+  });
+
   test('kie_image dispatches nano-banana-2-1 to /jobs/createTask at half the nano-banana-2 price', async () => {
     const { server, calls } = setupServer([
       { status: 200, body: { code: 200, msg: 'success', data: { taskId: 'tsk_nb21_1' } } },
